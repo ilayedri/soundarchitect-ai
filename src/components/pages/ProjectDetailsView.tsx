@@ -293,9 +293,18 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          projectId: project.id,
-          projectName: project.projectName,
+          project: {
+            id: project.id,
+            name: project.projectName,
+            customer: project.customer,
+            buildingType: project.businessType,
+            status: String(project.status),
+            createdDate: project.createdDate,
+          },
           analysis,
+          documents: documents.map((name) => ({ name })),
+          drawings: drawings.map((name) => ({ name })),
+          previousRecommendations: recommendation ? [recommendation] : [],
         }),
       });
 
@@ -314,7 +323,20 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
     } finally {
       setIsGeneratingRecommendation(false);
     }
-  }, [analysis, copy.workflow.recommendationWarning, isGeneratingRecommendation, project.id, project.projectName]);
+  }, [
+    analysis,
+    copy.workflow.recommendationWarning,
+    documents,
+    drawings,
+    isGeneratingRecommendation,
+    project.businessType,
+    project.createdDate,
+    project.customer,
+    project.id,
+    project.projectName,
+    project.status,
+    recommendation,
+  ]);
 
   useEffect(() => {
     if (!analysis || recommendation || isGeneratingRecommendation) {

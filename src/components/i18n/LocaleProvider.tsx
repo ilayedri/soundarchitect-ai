@@ -16,12 +16,13 @@ import {
   LOCALE_STORAGE_KEY,
   type SupportedLocale,
 } from "@/lib/i18n/config";
-import { getDictionary } from "@/lib/i18n/dictionaries";
+import { getDictionary, type TranslationDictionary } from "@/lib/i18n/dictionaries";
 import { translate, type TranslationKey } from "@/lib/i18n/translate";
 
 type LocaleContextValue = {
   locale: SupportedLocale;
   direction: "rtl" | "ltr";
+  dictionary: TranslationDictionary;
   setLocale: (locale: SupportedLocale) => void;
   t: (key: TranslationKey) => string;
 };
@@ -55,6 +56,7 @@ export function LocaleProvider({ children }: LocaleProviderProps) {
     () => ({
       locale,
       direction: getDirection(locale),
+      dictionary,
       setLocale: setLocaleState,
       t: (key) => translate(dictionary, key),
     }),

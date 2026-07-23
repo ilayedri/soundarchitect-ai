@@ -10,8 +10,9 @@ type UploadAreaProps = {
   label?: string;
 };
 
-export function UploadArea({ id = "project-photo-upload", label = "Photo Upload" }: UploadAreaProps) {
-  const { t } = useI18n();
+export function UploadArea({ id = "project-photo-upload", label }: UploadAreaProps) {
+  const { t, dictionary } = useI18n();
+  const resolvedLabel = label ?? dictionary.uploadWidgets.photoUploadLabel;
   const [isDragging, setIsDragging] = useState(false);
   const [fileName, setFileName] = useState<string>("");
 
@@ -49,7 +50,7 @@ export function UploadArea({ id = "project-photo-upload", label = "Photo Upload"
 
   return (
     <label className="flex w-full flex-col gap-3" htmlFor={id}>
-      <span className="text-sm font-medium text-slate-300">{label}</span>
+      <span className="text-sm font-medium text-slate-300">{resolvedLabel}</span>
       <motion.div
         whileHover={{ y: -2 }}
         transition={{ duration: 0.25 }}

@@ -11,7 +11,7 @@ import {
 import type { Session, User } from "@supabase/supabase-js";
 
 import { useI18n } from "@/components/i18n/LocaleProvider";
-import { isSupabaseConfigured } from "@/lib/env";
+import { isSupabaseConfigured, resolveSiteUrl } from "@/lib/env";
 import { getBrowserSupabaseClient } from "@/lib/supabase/client";
 
 type AuthContextValue = {
@@ -21,6 +21,7 @@ type AuthContextValue = {
   error: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
@@ -95,6 +96,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
         const { error: signUpError } = await client.auth.signUp({ email, password });
         if (signUpError) {
           throw signUpError;
+        }
+      },
+      signInWithGoogle: async () => {
+        const client = getBrowserSupabaseClient();
+        if (!client) {
+          throw new Error(t("global.notConfigured"));
+        }
+
+        const redirectTo = `${resolveSiteUrl()}/dashboard`;
+        const { error: oauthError } = await client.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo,
+          },
+        });
+
+        if (oauthError) {
+          throw oauthError;
         }
       },
       resetPassword: async (email) => {

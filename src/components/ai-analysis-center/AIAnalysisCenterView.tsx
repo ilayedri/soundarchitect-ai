@@ -1,274 +1,468 @@
 "use client";
 
-import type { ReactNode } from "react";
-
 import { motion } from "framer-motion";
+import Image from "next/image";
+import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useI18n } from "@/components/i18n/LocaleProvider";
 import { Layout } from "@/components/layout/Layout";
-import { PageHeader } from "@/components/ui/PageHeader";
-import type { TranslationKey } from "@/lib/i18n/translate";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { useAiVisionAnalysis } from "@/hooks/useAiVisionAnalysis";
+import type { ProjectAnalysis } from "@/lib/ai/types";
 
-type ChecklistItem = {
-  labelKey: TranslationKey;
-  completed: boolean;
+type SectionKey =
+  | "environment"
+  | "dimensions"
+  | "materials"
+  | "equipment"
+  | "acoustics"
+  | "risks"
+  | "speakerZones"
+  | "missingInfo"
+  | "confidence";
+
+type Copy = {
+  title: string;
+  subtitle: string;
+  uploadTitle: string;
+  uploadDescription: string;
+  chooseImages: string;
+  selectedCountSuffix: string;
+  run: string;
+  runningShort: string;
+  running: string;
+  progressTitle: string;
+  progressPreparing: string;
+  progressSending: string;
+  progressProcessing: string;
+  progressParsing: string;
+  progressDone: string;
+  retry: string;
+  emptyState: string;
+  errorPrefix: string;
+  resultTitle: string;
+  high: string;
+  medium: string;
+  low: string;
+  sections: Record<SectionKey, string>;
+  labels: {
+    buildingType: string;
+    roomPurpose: string;
+    estimatedArea: string;
+    estimatedCeilingHeight: string;
+    ceilingType: string;
+    wallMaterials: string;
+    floorMaterials: string;
+    ceilingMaterials: string;
+    glassSurfaces: string;
+    lighting: string;
+    openAreas: string;
+    acousticChallenges: string;
+    reverberationRisks: string;
+    possibleRisks: string;
+    recommendedQuestions: string;
+    uncertaintyNotes: string;
+    existingSpeakers: string;
+    existingDisplays: string;
+    existingMicrophones: string;
+    existingCabling: string;
+    existingAvRack: string;
+    suggestedSpeakerZones: string;
+    missingInformation: string;
+  };
+  errors: {
+    invalidApiKey: string;
+    rateLimit: string;
+    networkError: string;
+    invalidImage: string;
+    timeout: string;
+    invalidResponse: string;
+    unknown: string;
+  };
 };
 
-type MissingItem = {
-  titleKey: TranslationKey;
-  description: string;
-};
+function toConfidenceLevel(copy: Copy, value: number) {
+  if (value >= 75) {
+    return copy.high;
+  }
+  if (value >= 45) {
+    return copy.medium;
+  }
+  return copy.low;
+}
 
-type RecommendationItem = {
-  titleKey: TranslationKey;
-  description: string;
-};
+function BulletList({ items }: { items: string[] }) {
+  if (items.length === 0) {
+    return <p className="text-sm text-slate-400">-</p>;
+  }
 
-type PanelProps = {
+  return (
+    <ul className="space-y-2">
+      {items.map((item) => (
+        <li key={item} className="flex items-start gap-2 text-sm text-slate-300">
+          <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-300" />
+          <span>{item}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type ExpandableCardProps = {
+  title: string;
+  open: boolean;
+  onToggle: () => void;
   children: ReactNode;
-  className?: string;
 };
 
-const checklistItems: ChecklistItem[] = [
-  { labelKey: "aiAnalysisCenter.checklist.customerInformation", completed: true },
-  { labelKey: "aiAnalysisCenter.checklist.buildingInformation", completed: true },
-  { labelKey: "aiAnalysisCenter.checklist.imagesUploaded", completed: false },
-  { labelKey: "aiAnalysisCenter.checklist.floorPlan", completed: false },
-  { labelKey: "aiAnalysisCenter.checklist.existingEquipment", completed: false },
-  { labelKey: "aiAnalysisCenter.checklist.requirements", completed: false },
-];
-
-const missingItems: MissingItem[] = [
-  {
-    titleKey: "aiAnalysisCenter.missing.ceilingType",
-    description: "Ceiling details are needed to estimate acoustic coverage and mounting options.",
-  },
-  {
-    titleKey: "aiAnalysisCenter.missing.photos",
-    description: "Upload site photos so the AI can review finishes, surfaces, and room conditions.",
-  },
-  {
-    titleKey: "aiAnalysisCenter.missing.floorPlan",
-    description: "A floor plan is required to map zones and determine equipment placement.",
-  },
-  {
-    titleKey: "aiAnalysisCenter.missing.existingEquipment",
-    description: "Existing equipment details help avoid duplication and identify integration points.",
-  },
-];
-
-const recommendationItems: RecommendationItem[] = [
-  { titleKey: "aiAnalysisCenter.recommendations.speakers", description: "Placeholder output will appear here after analysis is enabled." },
-  { titleKey: "aiAnalysisCenter.recommendations.amplifiers", description: "Reserved for future acoustic planning results." },
-  { titleKey: "aiAnalysisCenter.recommendations.controllers", description: "Controller recommendations will be generated later." },
-  { titleKey: "aiAnalysisCenter.recommendations.accessories", description: "Accessories and mounts will show up here in a future release." },
-];
-
-const projectDetails = [
-  { labelKey: "aiAnalysisCenter.projectName", value: "City Center Mall Audio Upgrade" },
-  { labelKey: "aiAnalysisCenter.customer", value: "Orion Retail Group" },
-  { labelKey: "aiAnalysisCenter.businessType", value: "Retail Group" },
-  { labelKey: "aiAnalysisCenter.area", value: "4,200 m²" },
-  { labelKey: "aiAnalysisCenter.status", value: "Analyzing" },
-] satisfies Array<{ labelKey: TranslationKey; value: string }>;
-
-function Panel({ children, className = "" }: PanelProps) {
+function ExpandableCard({ title, open, onToggle, children }: ExpandableCardProps) {
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-      className={`rounded-3xl border border-white/15 bg-slate-950/55 p-6 shadow-[0_24px_52px_-34px_rgba(0,0,0,0.85)] backdrop-blur-xl ${className}`}
-    >
-      {children}
-    </motion.section>
-  );
-}
-
-function FieldRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-start justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
-      <span className="text-sm text-slate-400">{label}</span>
-      <span className="text-end text-sm font-semibold text-slate-100">{value}</span>
-    </div>
-  );
-}
-
-function ChecklistRow({ label, completed }: { label: string; completed: boolean }) {
-  return (
-    <div className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${completed ? "border-cyan-400/20 bg-cyan-400/10" : "border-white/10 bg-white/[0.03]"}`}>
-      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm font-semibold ${completed ? "border-cyan-300/30 bg-cyan-400/15 text-cyan-100" : "border-white/15 bg-slate-900/70 text-slate-400"}`}>
-        {completed ? "✓" : "○"}
-      </span>
-      <span className={`text-sm font-medium ${completed ? "text-slate-100" : "text-slate-300"}`}>{label}</span>
-    </div>
-  );
-}
-
-function MissingCard({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 shadow-[0_16px_30px_-24px_rgba(245,158,11,0.6)]">
-      <p className="text-sm font-semibold text-amber-50">{title}</p>
-      <p className="mt-2 text-sm leading-relaxed text-amber-100/75">{description}</p>
-    </div>
-  );
-}
-
-function RecommendationCard({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 transition hover:border-cyan-300/25 hover:bg-white/[0.05]">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-semibold text-slate-100">{title}</p>
-        <span className="rounded-full border border-white/10 bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Soon</span>
-      </div>
-      <p className="mt-2 text-sm leading-relaxed text-slate-400">{description}</p>
-    </div>
-  );
-}
-
-function ReadinessDial({ score, readyLabel, pendingLabel }: { score: number; readyLabel: string; pendingLabel: string }) {
-  const isReady = score >= 70;
-
-  return (
-    <div className="flex flex-col items-center gap-4 rounded-[2rem] border border-white/10 bg-[linear-gradient(180deg,rgba(8,15,28,0.96),rgba(8,15,28,0.72))] p-6 text-center">
-      <div
-        className="grid h-52 w-52 place-items-center rounded-full p-4 shadow-[0_0_60px_rgba(34,211,238,0.18)]"
-        style={{ background: `conic-gradient(rgba(34,211,238,0.95) 0 ${score}%, rgba(255,255,255,0.08) ${score}% 100%)` }}
+    <Card className="p-5 sm:p-6">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center justify-between text-left"
       >
-        <div className="grid h-full w-full place-items-center rounded-full border border-white/10 bg-slate-950/95">
-          <div>
-            <p className="text-4xl font-semibold tracking-tight text-slate-50">{score}%</p>
-            <p className="mt-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">{isReady ? readyLabel : pendingLabel}</p>
+        <h3 className="text-base font-semibold text-slate-100 sm:text-lg">{title}</h3>
+        <span className="text-xl text-cyan-200">{open ? "−" : "+"}</span>
+      </button>
+      {open ? <div className="mt-4">{children}</div> : null}
+    </Card>
+  );
+}
+
+function ProgressText({ copy, progress }: { copy: Copy; progress: number }) {
+  let text = copy.progressPreparing;
+  if (progress >= 25) text = copy.progressSending;
+  if (progress >= 50) text = copy.progressProcessing;
+  if (progress >= 80) text = copy.progressParsing;
+  if (progress >= 100) text = copy.progressDone;
+
+  return <p className="text-xs text-slate-300">{text}</p>;
+}
+
+function AnalysisResults({
+  analysis,
+  copy,
+  openSections,
+  toggleSection,
+}: {
+  analysis: ProjectAnalysis;
+  copy: Copy;
+  openSections: Record<SectionKey, boolean>;
+  toggleSection: (section: SectionKey) => void;
+}) {
+  const confidenceLabel = toConfidenceLevel(copy, analysis.confidence.percentage);
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-lg font-semibold text-slate-100">{copy.resultTitle}</h3>
+
+      <ExpandableCard
+        title={`🏢 ${copy.sections.environment}`}
+        open={openSections.environment}
+        onToggle={() => toggleSection("environment")}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.buildingType}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.environment.buildingType}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.roomPurpose}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.environment.roomPurpose}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.glassSurfaces}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.environment.glassSurfaces}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.lighting}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.environment.lighting}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3 sm:col-span-2">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.openAreas}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.environment.openAreas}</p>
           </div>
         </div>
-      </div>
+      </ExpandableCard>
 
-      <div>
-        <p className={`text-lg font-semibold ${isReady ? "text-cyan-100" : "text-amber-100"}`}>{isReady ? readyLabel : pendingLabel}</p>
-        <p className="mt-2 text-sm leading-relaxed text-slate-400">UI only. No provider is connected yet.</p>
-      </div>
+      <ExpandableCard
+        title={`📏 ${copy.sections.dimensions}`}
+        open={openSections.dimensions}
+        onToggle={() => toggleSection("dimensions")}
+      >
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.estimatedArea}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.environment.estimatedArea}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.estimatedCeilingHeight}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.environment.ceilingHeight}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.ceilingType}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.environment.ceilingType}</p>
+          </div>
+        </div>
+      </ExpandableCard>
+
+      <ExpandableCard
+        title={`🧱 ${copy.sections.materials}`}
+        open={openSections.materials}
+        onToggle={() => toggleSection("materials")}
+      >
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.wallMaterials}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.materials.walls}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.floorMaterials}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.materials.floor}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.ceilingMaterials}</p>
+            <p className="mt-1 text-sm text-slate-100">{analysis.materials.ceiling}</p>
+          </div>
+        </div>
+      </ExpandableCard>
+
+      <ExpandableCard
+        title={`🔊 ${copy.sections.equipment}`}
+        open={openSections.equipment}
+        onToggle={() => toggleSection("equipment")}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="mb-2 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.existingSpeakers}</p>
+            <BulletList items={analysis.existingEquipment.speakers} />
+            <p className="mb-2 mt-4 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.existingDisplays}</p>
+            <BulletList items={analysis.existingEquipment.displays} />
+          </div>
+          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-3">
+            <p className="mb-2 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.existingMicrophones}</p>
+            <BulletList items={analysis.existingEquipment.microphones} />
+            <p className="mb-2 mt-4 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.existingAvRack}</p>
+            <BulletList items={analysis.existingEquipment.avRack} />
+            <p className="mb-2 mt-4 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.existingCabling}</p>
+            <BulletList items={analysis.existingEquipment.cabling} />
+          </div>
+        </div>
+      </ExpandableCard>
+
+      <ExpandableCard
+        title={`⚠ ${copy.sections.risks}`}
+        open={openSections.risks}
+        onToggle={() => toggleSection("risks")}
+      >
+        <p className="mb-2 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.possibleRisks}</p>
+        <BulletList items={analysis.riskAssessment.acousticRisks} />
+      </ExpandableCard>
+
+      <ExpandableCard
+        title={`💡 ${copy.sections.speakerZones}`}
+        open={openSections.speakerZones}
+        onToggle={() => toggleSection("speakerZones")}
+      >
+        <p className="mb-2 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.suggestedSpeakerZones}</p>
+        <BulletList items={analysis.recommendedSpeakerAreas} />
+      </ExpandableCard>
+
+      <ExpandableCard
+        title={`❓ ${copy.sections.missingInfo}`}
+        open={openSections.missingInfo}
+        onToggle={() => toggleSection("missingInfo")}
+      >
+        <p className="mb-2 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.missingInformation}</p>
+        <BulletList items={analysis.missingInformation} />
+        <p className="mb-2 mt-4 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.recommendedQuestions}</p>
+        <BulletList items={analysis.recommendedQuestions.questions} />
+        <p className="mb-2 mt-4 text-xs uppercase tracking-[0.12em] text-slate-400">{copy.labels.uncertaintyNotes}</p>
+        <BulletList items={analysis.uncertaintyNotes} />
+      </ExpandableCard>
+
+      <ExpandableCard
+        title={`📊 ${copy.sections.confidence}`}
+        open={openSections.confidence}
+        onToggle={() => toggleSection("confidence")}
+      >
+        <div className="rounded-xl border border-cyan-300/25 bg-cyan-300/8 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-cyan-100">{confidenceLabel}</p>
+            <p className="text-2xl font-semibold text-cyan-100">{analysis.confidence.percentage}%</p>
+          </div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800/70">
+            <motion.div className="h-full rounded-full bg-cyan-300" animate={{ width: `${analysis.confidence.percentage}%` }} />
+          </div>
+        </div>
+      </ExpandableCard>
     </div>
   );
 }
 
 export function AIAnalysisCenterView() {
-  const { t } = useI18n();
-  const completedCount = checklistItems.filter((item) => item.completed).length;
-  const progressPercentage = Math.round((completedCount / checklistItems.length) * 100);
-  const readinessScore = 42;
-  const isReady = readinessScore >= 70;
+  const { direction, dictionary } = useI18n();
+  const copy = dictionary.aiVisionAnalysis as Copy;
+
+  const [files, setFiles] = useState<File[]>([]);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
+    environment: true,
+    dimensions: true,
+    materials: true,
+    equipment: true,
+    acoustics: true,
+    risks: true,
+    speakerZones: true,
+    missingInfo: true,
+    confidence: true,
+  });
+
+  const {
+    analysis,
+    errorMessage,
+    isRunning,
+    progress,
+    setAnalysis,
+    setErrorMessage,
+    runAnalysis,
+  } = useAiVisionAnalysis(copy);
+
+  useEffect(() => {
+    const urls = files.map((file) => URL.createObjectURL(file));
+    setPreviewUrls(urls);
+
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [files]);
+
+  const hasFiles = files.length > 0;
+
+  function toggleSection(section: SectionKey) {
+    setOpenSections((prev) => ({
+      ...prev,
+      [section]: !prev[section],
+    }));
+  }
+
+  function onSelectFiles(nextFiles: FileList | null) {
+    if (!nextFiles) {
+      return;
+    }
+
+    const selected = Array.from(nextFiles).filter((file) => file.type.startsWith("image/"));
+    setFiles(selected);
+    setAnalysis(null);
+    setErrorMessage(null);
+  }
 
   return (
-    <Layout pageTitleKey="breadcrumbs.aiAnalysisCenter" breadcrumbKeys={["breadcrumbs.dashboard", "breadcrumbs.aiAnalysisCenter"]}>
-      <PageHeader title={t("aiAnalysisCenter.title")} description={t("aiAnalysisCenter.description")} />
+    <Layout
+      pageTitleKey="breadcrumbs.aiAnalysisCenter"
+      breadcrumbKeys={["breadcrumbs.dashboard", "breadcrumbs.aiAnalysisCenter"]}
+    >
+      <div dir={direction} className="space-y-5">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
+          className="rounded-2xl border border-white/15 bg-slate-950/60 px-5 py-4 shadow-[0_18px_45px_-34px_rgba(0,0,0,0.85)] backdrop-blur-xl sm:px-6"
+        >
+          <h2 className="text-2xl font-semibold tracking-tight text-slate-100 sm:text-3xl">{copy.title}</h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-slate-300 sm:text-base">{copy.subtitle}</p>
+        </motion.div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_380px]">
-        <div className="space-y-6">
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_330px]">
-            <Panel>
-              <div className="mb-5 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200/70">{t("aiAnalysisCenter.projectSummary")}</p>
-                  <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50">City Center Mall Audio Upgrade</h3>
-                </div>
-                <span className="rounded-full border border-cyan-300/20 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-100">Analyzing</span>
-              </div>
+        <Card className="p-5 sm:p-6">
+          <h3 className="text-lg font-semibold text-slate-100">{copy.uploadTitle}</h3>
+          <p className="mt-1 text-sm text-slate-300">{copy.uploadDescription}</p>
 
-              <div className="space-y-3">
-                {projectDetails.map((detail) => (
-                  <FieldRow key={detail.labelKey} label={t(detail.labelKey)} value={detail.value} />
-                ))}
-              </div>
-            </Panel>
-
-            <ReadinessDial
-              score={readinessScore}
-              readyLabel={t("aiAnalysisCenter.readyForAnalysis")}
-              pendingLabel={t("aiAnalysisCenter.moreInformationRequired")}
-            />
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center justify-center rounded-xl border border-cyan-300/35 bg-cyan-300/10 px-4 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-300/20">
+              {copy.chooseImages}
+              <input
+                type="file"
+                multiple
+                accept="image/*"
+                className="hidden"
+                onChange={(event) => onSelectFiles(event.target.files)}
+              />
+            </label>
+            <span className="text-sm text-slate-300">{files.length} {copy.selectedCountSuffix}</span>
           </div>
 
-          <Panel>
-            <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200/70">{t("aiAnalysisCenter.analysisProgress")}</p>
-                <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50">Vertical readiness checklist</h3>
-              </div>
-              <div className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
-                {progressPercentage}% complete
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              {checklistItems.map((item) => (
-                <ChecklistRow key={item.labelKey} label={t(item.labelKey)} completed={item.completed} />
+          {previewUrls.length > 0 ? (
+            <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {previewUrls.map((url) => (
+                <div key={url} className="overflow-hidden rounded-xl border border-white/10 bg-slate-900/60">
+                  <Image
+                    src={url}
+                    alt="Project preview"
+                    width={320}
+                    height={96}
+                    unoptimized
+                    className="h-24 w-full object-cover"
+                  />
+                </div>
               ))}
             </div>
+          ) : null}
 
-            <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-indigo-400" style={{ width: `${progressPercentage}%` }} />
-            </div>
-          </Panel>
+          <div className="mt-5 grid gap-3">
+            <Button
+              className="h-12 rounded-xl text-sm sm:w-auto sm:min-w-60"
+              disabled={!hasFiles || isRunning}
+              loading={isRunning}
+              loadingLabel={copy.running}
+              onClick={() => runAnalysis(files)}
+            >
+              {copy.run}
+            </Button>
 
-          <Panel>
-            <div className="mb-5 flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200/70">{t("aiAnalysisCenter.missingInformation")}</p>
-                <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50">Missing information cards</h3>
+            {isRunning || progress > 0 ? (
+              <div className="rounded-xl border border-cyan-300/20 bg-cyan-300/8 p-3">
+                <div className="mb-2 flex items-center justify-between text-xs text-cyan-100">
+                  <span>{copy.progressTitle}</span>
+                  <span>{progress}%</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-slate-800/75">
+                  <motion.div className="h-full rounded-full bg-cyan-300" animate={{ width: `${progress}%` }} />
+                </div>
+                <div className="mt-2">
+                  <ProgressText copy={copy} progress={progress} />
+                </div>
               </div>
-            </div>
+            ) : null}
+          </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              {missingItems.map((item) => (
-                <MissingCard key={item.titleKey} title={t(item.titleKey)} description={item.description} />
-              ))}
-            </div>
-          </Panel>
-
-          <Panel className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200/70">{t("aiAnalysisCenter.readinessScore")}</p>
-              <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50">{isReady ? t("aiAnalysisCenter.readyForAnalysis") : t("aiAnalysisCenter.moreInformationRequired")}</h3>
-              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
-                The analysis workflow will remain disabled until the missing inputs are supplied and the backend is connected.
-              </p>
-            </div>
-
-            <div className="flex w-full flex-col gap-3 sm:w-auto sm:min-w-[280px]">
+          {errorMessage ? (
+            <div className="mt-4 rounded-xl border border-rose-300/30 bg-rose-400/10 p-4">
+              <p className="text-sm text-rose-100">{copy.errorPrefix}: {errorMessage}</p>
               <button
                 type="button"
-                disabled
-                className="inline-flex h-14 items-center justify-center rounded-2xl bg-cyan-400/35 px-6 text-sm font-semibold text-slate-950 shadow-[0_18px_36px_-20px_rgba(34,211,238,0.55)] opacity-70 cursor-not-allowed"
+                onClick={() => runAnalysis(files)}
+                className="mt-2 text-xs font-semibold text-rose-200 underline underline-offset-2"
               >
-                {t("aiAnalysisCenter.startAnalysis")}
+                {copy.retry}
               </button>
-              <p className="text-xs leading-relaxed text-slate-500">
-                Button is disabled by design for this UI-only implementation.
-              </p>
             </div>
-          </Panel>
-        </div>
+          ) : null}
+        </Card>
 
-        <aside className="space-y-6">
-          <Panel className="xl:sticky xl:top-6">
-            <div className="mb-5 flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200/70">{t("aiAnalysisCenter.futureRecommendations")}</p>
-                <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50">Future Recommendation Preview</h3>
-              </div>
-            </div>
-
-            <div className="mb-5 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-sm text-slate-400">
-              {t("aiAnalysisCenter.noRecommendationsYet")}
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
-              {recommendationItems.map((item) => (
-                <RecommendationCard key={item.titleKey} title={t(item.titleKey)} description={item.description} />
-              ))}
-            </div>
-          </Panel>
-        </aside>
+        {analysis ? (
+          <AnalysisResults
+            analysis={analysis}
+            copy={copy}
+            openSections={openSections}
+            toggleSection={toggleSection}
+          />
+        ) : (
+          <Card className="p-5 text-sm text-slate-300 sm:p-6">{copy.emptyState}</Card>
+        )}
       </div>
     </Layout>
   );

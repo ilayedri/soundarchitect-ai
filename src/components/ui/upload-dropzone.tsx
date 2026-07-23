@@ -2,21 +2,24 @@
 
 import { useMemo, useState, type ChangeEvent, type DragEvent } from "react";
 
+import { useI18n } from "@/components/i18n/LocaleProvider";
+
 type UploadDropzoneProps = {
   label: string;
 };
 
 export function UploadDropzone({ label }: UploadDropzoneProps) {
+  const { dictionary } = useI18n();
   const [isDragging, setIsDragging] = useState(false);
   const [fileName, setFileName] = useState<string>("");
 
   const hint = useMemo(() => {
     if (fileName) {
-      return `Selected file: ${fileName}`;
+      return `${dictionary.uploadWidgets.selectedFilePrefix} ${fileName}`;
     }
 
-    return "Drop a project photo here, or click to browse";
-  }, [fileName]);
+    return dictionary.uploadWidgets.dropHint;
+  }, [dictionary.uploadWidgets.dropHint, dictionary.uploadWidgets.selectedFilePrefix, fileName]);
 
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -64,7 +67,7 @@ export function UploadDropzone({ label }: UploadDropzoneProps) {
         />
         <div className="space-y-1">
           <p className="text-sm font-medium text-ink">{hint}</p>
-          <p className="text-xs text-ink/45">PNG, JPG, or HEIC up to 20MB</p>
+          <p className="text-xs text-ink/45">{dictionary.uploadWidgets.formatsHint}</p>
         </div>
       </div>
     </label>
